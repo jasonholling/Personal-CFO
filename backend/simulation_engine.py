@@ -1723,6 +1723,13 @@ def _run_monte_carlo_two_age(inputs: Dict, accounts: List[Dict], jason_ret_age: 
         "ss_timing": ss_timing,
         "portfolio_at_retirement": round(pretax_at_start + roth_at_start + taxable_at_start + hsa_at_start),
         "median_final_balance": round(sorted(b[-1] for b in all_balances)[N//2]),
+        # Upside highlight (2026-09-15): the fan chart already plots a p90
+        # band and this endpoint already surfaces the p10-adjacent
+        # depletion-age downside stat below -- this is the missing upside
+        # counterpart, same 90th-percentile-of-final-balance convention
+        # the chart's own p90 line uses, just for the SINGLE ending
+        # number rather than the whole trajectory.
+        "p90_final_balance": round(sorted(b[-1] for b in all_balances)[int(N * 0.90)]),
         "median_depletion_age": depletion_age,
         "simulations": N,
         "chart": chart,
@@ -1963,6 +1970,9 @@ def run_monte_carlo(inputs: Dict, accounts: List[Dict], ret_age: int = 60, ss_ti
         "ss_timing": ss_timing,
         "portfolio_at_retirement": round(pretax_at_ret + roth_at_ret + taxable_at_ret + hsa_at_ret),
         "median_final_balance": round(sorted(b[-1] for b in all_balances)[N//2]),
+        # Upside highlight (2026-09-15) -- see the two-age variant's
+        # identical comment.
+        "p90_final_balance": round(sorted(b[-1] for b in all_balances)[int(N * 0.90)]),
         "median_depletion_age": depletion_age,
         "simulations": N,
         "chart": chart,

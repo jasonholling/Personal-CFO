@@ -1524,46 +1524,104 @@ def blended_expense_ratio(household_holdings: List[Dict]) -> Optional[Dict]:
             "holdings_with_expense_ratio": len(rated), "holdings_total": len(household_holdings)}
 
 
-def aum_fee_opportunity_cost(household_holdings: List[Dict], years: int = 20,
-                              aum_fee_pct: float = 0.01, expected_return: float = 0.07) -> Optional[Dict]:
-    """What a traditional AUM advisor (the standard fee model firms like
-    Creative Planning charge -- commonly ~1%/yr of assets under
-    management) would cost relative to doing it yourself, compounded
-    over `years`.
+# Default advisor-fee schedule if the caller doesn't supply a real one --
+# (tier_ceiling, rate) pairs in ascending order, MARGINAL like a tax
+# bracket (a $600k balance pays the first tier's rate on its first
+# $500k and the second tier's rate on the remaining $100k, not the
+# second tier's rate on the whole $600k). The last pair's rate extends
+# to any balance above its ceiling. This household's actual confirmed
+# advisory-fee schedule (2026-09-15) -- update if the real schedule
+# changes.
+DEFAULT_AUM_FEE_SCHEDULE = (
+    (500_000,      0.0120),
+    (2_000_000,    0.0100),
+    (5_000_000,    0.0085),
+    (10_000_000,   0.0080),
+    (25_000_000,   0.0070),
+    (50_000_000,   0.0040),
+    (100_000_000,  0.0030),
+    (float("inf"), 0.0025),
+)
+
+
+def _tiered_fee_dollars(balance: float, schedule) -> float:
+    """Marginal-bracket fee on `balance` given a (tier_ceiling, rate)
+    schedule -- same bracket-fill math as retirement_tools_engine.
+    marginal_rate's tax brackets, applied to an advisory fee instead."""
+    if balance <= 0:
+        return 0.0
+    fee, lower = 0.0, 0.0
+    for ceiling, rate in schedule:
+        if balance <= lower:
+            return fee
+        fee += (min(balance, ceiling) - lower) * rate
+        lower = ceiling
+    if balance > lower:
+        fee += (balance - lower) * schedule[-1][1]
+    return fee
+
+
+def aum_fee_opportunity_cost(managed_holdings: List[Dict], years: int = 20,
+                              fee_schedule=DEFAULT_AUM_FEE_SCHEDULE, expected_return: float = 0.07) -> Optional[Dict]:
+    """What the "Advisor Funds" -- the specific accounts under an outside
+    advisor's assets-under-management fee -- cost relative to managing
+    that same money yourself, compounded over `years`.
+
+    `managed_holdings` should already be filtered to the specific
+    holdings actually under outside management (accounts.
+    managed_by_advisor == true) -- this function has no opinion on which
+    holdings that is, it just totals whatever list it's given. Applying
+    it to the WHOLE portfolio instead of just the Advisor Funds
+    overstates the real cost by however much of the portfolio isn't
+    actually under that fee arrangement (caught 2026-09-15: this
+    household's real advisor relationship covers a specific set of
+    accounts, not the full portfolio).
 
     Modeled as an ADDITIONAL drag on top of whatever fund-level expense
-    ratio this household already pays (blended_expense_ratio above) --
-    not a replacement for it. That's the conservative framing (a real
-    AUM advisor may negotiate access to lower-cost institutional share
-    classes that partly offset their own fee), but it isolates exactly
-    the cost of the advisory relationship itself, which is what this
-    calculator is answering. `aum_fee_pct`/`expected_return`/`years` are
-    all parameters, not hardcoded facts -- the caller can size the
-    comparison to a specific advisor quote or a longer/shorter horizon.
+    ratio the managed holdings already carry (blended_expense_ratio
+    above) -- not a replacement for it. That's the conservative framing
+    (a real AUM advisor may negotiate access to lower-cost institutional
+    share classes that partly offset their own fee), but it isolates
+    exactly the cost of the advisory relationship itself.
 
-    Returns None if there's no investable balance to compound (nothing
-    to compare), mirroring blended_expense_ratio's own contract."""
-    total_value = sum(h.get("market_value", 0) or 0 for h in household_holdings)
+    A tiered fee_schedule can't collapse to a single compounding
+    formula the way a flat percentage could (the earlier, flat-rate
+    version of this function) -- the fee owed each year depends on that
+    year's balance, so this walks the projection year by year instead.
+    Fee is charged on the balance at the START of each year, then the
+    remainder grows -- a common real-world billing basis, not the only
+    one, and a simplification worth naming rather than presenting as
+    the literal billing mechanics of any specific advisor.
+
+    Returns None if there's no managed balance to compound (nothing to
+    compare), mirroring blended_expense_ratio's own contract."""
+    total_value = sum(h.get("market_value", 0) or 0 for h in managed_holdings)
     if total_value <= 0 or years <= 0:
         return None
-    blended = blended_expense_ratio(household_holdings)
+    blended = blended_expense_ratio(managed_holdings)
     diy_expense_ratio = (blended["blended_expense_ratio_pct"] / 100) if blended else 0.0
+    diy_net_return = max(-0.99, expected_return - diy_expense_ratio)
 
-    diy_net_return = expected_return - diy_expense_ratio
-    aum_net_return = diy_net_return - aum_fee_pct
+    diy_balance = aum_balance = total_value
+    first_year_fee = None
+    for _ in range(years):
+        year_fee = _tiered_fee_dollars(aum_balance, fee_schedule)
+        if first_year_fee is None:
+            first_year_fee = year_fee
+        diy_balance *= (1 + diy_net_return)
+        aum_balance = max(0.0, aum_balance - year_fee) * (1 + diy_net_return)
 
-    diy_future_value = total_value * (1 + diy_net_return) ** years
-    aum_future_value = total_value * (1 + max(-0.99, aum_net_return)) ** years
-    lifetime_opportunity_cost = round(diy_future_value - aum_future_value)
+    lifetime_opportunity_cost = round(diy_balance - aum_balance)
 
     return {
         "current_investable_balance": round(total_value),
         "diy_expense_ratio_pct": round(diy_expense_ratio * 100, 3),
-        "aum_fee_pct": round(aum_fee_pct * 100, 3),
+        "effective_aum_fee_pct_this_year": round((first_year_fee / total_value) * 100, 3) if total_value > 0 else 0,
+        "fee_schedule": [{"ceiling": (c if c != float("inf") else None), "rate_pct": round(r * 100, 3)} for c, r in fee_schedule],
         "years": years,
         "expected_return_pct": round(expected_return * 100, 3),
-        "first_year_aum_fee_dollars": round(total_value * aum_fee_pct),
-        "diy_future_value": round(diy_future_value),
-        "aum_future_value": round(aum_future_value),
+        "first_year_aum_fee_dollars": round(first_year_fee),
+        "diy_future_value": round(diy_balance),
+        "aum_future_value": round(aum_balance),
         "lifetime_opportunity_cost": lifetime_opportunity_cost,
     }

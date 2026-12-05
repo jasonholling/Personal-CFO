@@ -414,6 +414,46 @@ def coast_fi_status(inputs: Dict, accounts: List[Dict], target_ret_age: int = 60
     }
 
 
+def coast_fi_curve(inputs: Dict, accounts: List[Dict], ss_timing: str = "early",
+                    life_events: List[Dict] = None, surplus_allocations: List[Dict] = None,
+                    horizon_years: int = 15) -> Dict:
+    """"Retire-Earlier Explorer": how coast_fi_status's own coast_percent
+    changes across a range of RETIREMENT ages, so the household can see
+    at a glance the earliest age their CURRENT balance alone -- with no
+    more contributions -- would already be enough. A positive, growth-
+    framed companion to coast_fi_status rather than a new calculation:
+    every point on the curve is that same function's own coast_percent,
+    just swept across ages instead of evaluated at one.
+
+    horizon_years bounds the sweep to jason_age+1 .. jason_age+
+    horizon_years (default 15) -- runs coast_fi_status, and therefore
+    run_retirement_projection, once per age in that range, so an
+    unbounded horizon would mean an unbounded number of full projection
+    runs per request."""
+    jason_age = inputs["jason_age"]
+    points = []
+    earliest_coast_age = None
+    for age in range(jason_age + 1, jason_age + horizon_years + 1):
+        status = coast_fi_status(inputs, accounts, target_ret_age=age, ss_timing=ss_timing,
+                                  life_events=life_events, surplus_allocations=surplus_allocations)
+        if not status.get("has_data"):
+            continue
+        points.append({
+            "target_ret_age": age,
+            "coast_percent": status["coast_percent"],
+            "is_coast_fi": status["is_coast_fi"],
+        })
+        if earliest_coast_age is None and status["is_coast_fi"]:
+            earliest_coast_age = age
+
+    return {
+        "has_data": bool(points),
+        "current_age": jason_age,
+        "points": points,
+        "earliest_coast_age": earliest_coast_age,
+    }
+
+
 def _implied_discount_rate(annual_pension: float, years_receiving: int, lump_sum: float,
                             years_until_start: int) -> Optional[float]:
     """The discount rate at which the pension's present value equals the

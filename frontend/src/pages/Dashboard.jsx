@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import axios from 'axios'
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import { usePersonNames } from '../hooks/usePersonNames'
 import { isPrivacyMode, MASK_CURRENCY } from '../utils/privacy'
 
@@ -38,6 +38,7 @@ export default function Dashboard({ onNavigate }) {
   const [briefing, setBriefing] = useState(null)
   const [confidence, setConfidence] = useState(null)
   const [pillars, setPillars] = useState(null)
+  const [fiProgress, setFiProgress] = useState(null)
 
   useEffect(() => {
     axios.get('/api/net-worth').then(r => setNw(r.data)).catch(() => {})
@@ -46,6 +47,14 @@ export default function Dashboard({ onNavigate }) {
     axios.get('/api/cfo-briefing').then(r => setBriefing(r.data)).catch(() => {})
     axios.get('/api/plan-confidence').then(r => setConfidence(r.data)).catch(() => {})
     axios.get('/api/pillars-summary').then(r => setPillars(r.data)).catch(() => {})
+    // FI Progress meter: reuses the same age_60_early headline scenario
+    // every other "on track for retirement" number on this dashboard
+    // (GoalsFunding, CFO Briefing) already reads -- not a new number,
+    // just a more graphical presentation of one that already exists.
+    axios.get('/api/projections/retirement').then(r => {
+      const age60 = r.data.scenarios?.find(s => s.label === 'age_60_early')
+      if (age60) setFiProgress(age60)
+    }).catch(() => {})
   }, [])
 
   const takeSnapshot = async () => {
@@ -142,6 +151,38 @@ export default function Dashboard({ onNavigate }) {
               })}</div>
             </div>
           )}
+          {fiProgress && (
+            <div className="card" style={{ marginBottom:24 }}>
+              <div style={{ display:'flex', alignItems:'center', gap:24, flexWrap:'wrap' }}>
+                {(() => {
+                  const pct = Math.max(0, Math.min(100, fiProgress.percent_funded ?? 0))
+                  const color = pct >= 100 ? '#34d399' : pct >= 75 ? '#fbbf24' : pct >= 40 ? '#fb923c' : '#f87171'
+                  const ringBg = `conic-gradient(${color} ${pct * 3.6}deg, var(--bg3) 0deg)`
+                  return (
+                    <div style={{ width:110, height:110, flexShrink:0, borderRadius:'50%', background:ringBg, display:'grid', placeItems:'center' }}>
+                      <div style={{ width:88, height:88, borderRadius:'50%', background:'var(--bg2)', display:'grid', placeItems:'center' }}>
+                        <div style={{ fontSize:26, fontWeight:800, color }}>{pct}%</div>
+                        <div style={{ fontSize:10, color:'var(--text3)', textTransform:'uppercase', letterSpacing:'0.04em' }}>Funded</div>
+                      </div>
+                    </div>
+                  )
+                })()}
+                <div style={{ flex:1, minWidth:200 }}>
+                  <div className="label" style={{ marginBottom:6 }}>FINANCIAL INDEPENDENCE PROGRESS</div>
+                  <div style={{ fontSize:18, fontWeight:650, marginBottom:6 }}>
+                    {fiProgress.on_track ? 'On track for retirement at 60' : 'A funding decision is needed for age 60'}
+                  </div>
+                  <div style={{ fontSize:13, color:'var(--text2)', lineHeight:1.5 }}>
+                    Projected portfolio at retirement: <strong style={{ color:'var(--text)' }}>{fmtK(fiProgress.portfolio_at_retirement)}</strong>
+                    {!fiProgress.on_track && fiProgress.projected_surplus < 0 && (
+                      <> — about <strong style={{ color:'var(--red)' }}>{fmt(Math.abs(fiProgress.projected_surplus))}</strong> short of fully funding the plan.</>
+                    )}
+                  </div>
+                  <button className="btn-secondary" style={{ marginTop:12 }} onClick={() => onNavigate('retirement')}>Explore retirement scenarios →</button>
+                </div>
+              </div>
+            </div>
+          )}
           {pillars && (
             <div className="card" style={{ marginBottom:24 }}>
               <div className="label" style={{ marginBottom:14 }}>THE 4 PILLARS</div>
@@ -151,11 +192,16 @@ export default function Dashboard({ onNavigate }) {
                   const dot = p.status === 'good' ? '✓' : p.status === 'attention' ? '!' : '⚠'
                   return (
                     <button key={p.key} onClick={() => onNavigate(p.destination)} style={{
-                      textAlign:'left', padding:'12px 14px', borderRadius:8, cursor:'pointer',
-                      background:'var(--bg2)', border:`1px solid ${color}33`,
+                      textAlign:'left', padding:'14px', borderRadius:8, cursor:'pointer',
+                      background:'var(--bg2)', border:`1px solid ${color}33`, borderTop:`3px solid ${color}`,
                     }}>
-                      <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:6 }}>
-                        <span style={{ color, fontWeight:700, fontSize:13 }}>{dot}</span>
+                      <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:8 }}>
+                        <span style={{
+                          width:30, height:30, flexShrink:0, borderRadius:'50%',
+                          background:`${color}22`, border:`2px solid ${color}`,
+                          color, fontWeight:800, fontSize:14,
+                          display:'grid', placeItems:'center',
+                        }}>{dot}</span>
                         <span style={{ fontSize:12, fontWeight:650, color:'var(--text2)', textTransform:'uppercase', letterSpacing:'0.04em' }}>{p.label}</span>
                       </div>
                       <div style={{ fontSize:13, fontWeight:600, marginBottom:4 }}>{p.headline}</div>
@@ -192,20 +238,38 @@ export default function Dashboard({ onNavigate }) {
             {/* Asset breakdown */}
             <div className="card">
               <div className="label" style={{ marginBottom: 16 }}>Asset Breakdown</div>
-              {categories.map(c => (
-                <div key={c.key} style={{ marginBottom: 14 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span style={{ fontSize: 13, color: 'var(--text2)' }}>{c.label}</span>
-                    <span style={{ fontSize: 13, fontWeight: 500 }}>{fmt(c.value)}</span>
-                  </div>
-                  <div className="progress-bar-track">
-                    <div className="progress-bar-fill" style={{
-                      width: `${(c.value / nw.total_assets * 100).toFixed(1)}%`,
-                      background: CATEGORY_COLORS[c.key]
-                    }} />
+              <div style={{ display:'flex', alignItems:'center', gap:20 }}>
+                <div style={{ width:150, height:150, flexShrink:0, position:'relative' }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={categories} dataKey="value" nameKey="label"
+                           innerRadius="62%" outerRadius="100%" paddingAngle={2} stroke="none">
+                        {categories.map(c => <Cell key={c.key} fill={CATEGORY_COLORS[c.key]} />)}
+                      </Pie>
+                      <Tooltip formatter={(value) => fmt(value)}
+                               contentStyle={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, fontSize:12 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div style={{
+                    position:'absolute', inset:0, display:'flex', flexDirection:'column',
+                    alignItems:'center', justifyContent:'center', pointerEvents:'none',
+                  }}>
+                    <div style={{ fontSize:11, color:'var(--text3)' }}>Total</div>
+                    <div style={{ fontSize:15, fontWeight:700 }}>{fmtK(nw.total_assets)}</div>
                   </div>
                 </div>
-              ))}
+                <div style={{ flex:1, minWidth:0 }}>
+                  {categories.map(c => (
+                    <div key={c.key} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, padding:'6px 0' }}>
+                      <div style={{ display:'flex', alignItems:'center', gap:8, minWidth:0 }}>
+                        <span style={{ width:10, height:10, borderRadius:'50%', flexShrink:0, background:CATEGORY_COLORS[c.key] }} />
+                        <span style={{ fontSize:12, color:'var(--text2)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{c.label}</span>
+                      </div>
+                      <span style={{ fontSize:12, fontWeight:600, whiteSpace:'nowrap' }}>{fmt(c.value)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* Net worth history or snapshot prompt */}

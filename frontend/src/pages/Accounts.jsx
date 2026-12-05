@@ -60,7 +60,7 @@ const TYPE_GROUPS = {
   'Liabilities': ['mortgage', 'credit_card', 'student_loan', 'car_loan', 'personal_loan'],
 }
 
-const EMPTY = { name: '', account_type: 'taxable', owner: 'jason', institution: '', balance: '', notes: '', interest_rate: '', minimum_payment: '', term_months: '', stock_allocation_pct: '', expense_ratio: '', monthly_rental_income: '', monthly_rental_expenses: '', held_back_from_withdrawal: false }
+const EMPTY = { name: '', account_type: 'taxable', owner: 'jason', institution: '', balance: '', notes: '', interest_rate: '', minimum_payment: '', term_months: '', stock_allocation_pct: '', expense_ratio: '', monthly_rental_income: '', monthly_rental_expenses: '', held_back_from_withdrawal: false, managed_by_advisor: false }
 
 export default function Accounts() {
   const personNames = usePersonNames()
@@ -237,6 +237,22 @@ export default function Accounts() {
                     <span style={{ fontSize: 13 }}>Hold back as emergency reserve</span>
                   </label>
                   <div className="label" style={{ marginTop: 2 }}>Excluded from retirement withdrawals when Settings' Withdrawal Order is "Hold Back Reserved Accounts"</div>
+                </div>
+                <div>
+                  {/* Advisor Funds fee comparison (2026-09-15) --
+                      deliberately separate from Portfolio Setup's
+                      per-holding "externally managed" toggle, which
+                      means "target-date/glide-path fund, skip
+                      rebalancing" and is unrelated to whether a real
+                      advisor fee applies. This is account-level: "an
+                      outside advisor bills an assets-under-management
+                      fee on this account." */}
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 20 }}>
+                    <input type="checkbox" checked={!!form.managed_by_advisor}
+                           onChange={e => setForm({ ...form, managed_by_advisor: e.target.checked })} />
+                    <span style={{ fontSize: 13 }}>Advisor Funds (managed by an outside advisor)</span>
+                  </label>
+                  <div className="label" style={{ marginTop: 2 }}>Included in the Portfolio Coach Advisor Funds fee comparison</div>
                 </div>
               </>
             )}

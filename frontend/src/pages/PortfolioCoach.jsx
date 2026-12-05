@@ -442,24 +442,48 @@ export default function PortfolioCoach({ onNavigate }) {
           )}
           <div style={{ color: 'var(--muted)', marginTop: 5 }}>{allocation.health?.high_fee_count || 0} fee review{allocation.health?.high_fee_count === 1 ? '' : 's'} · {allocation.health?.concentration_count || 0} concentration flag{allocation.health?.concentration_count === 1 ? '' : 's'} · {allocation.health?.unclassified_count || 0} unclassified holding{allocation.health?.unclassified_count === 1 ? '' : 's'}</div>
         </div>
-        {feeComparison?.has_data && (
+        {feeComparison?.has_data === false && feeComparison?.reason === 'no_advisor_managed_accounts' && (
+          <div className="card" style={{ marginBottom: 24, fontSize: 13, color: 'var(--muted)' }}>
+            <div className="label">Advisor Funds fee cost</div>
+            <div style={{ marginTop: 8 }}>{feeComparison.message}</div>
+          </div>
+        )}
+        {feeComparison?.has_data && (() => {
+          // Only show tiers actually reached by the current balance
+          // (a fixed multi-tier schedule dumped in full would be a wall
+          // of mostly-irrelevant numbers for a balance well under the
+          // top tiers).
+          let lower = 0
+          const reachedTiers = []
+          for (const tier of feeComparison.fee_schedule) {
+            reachedTiers.push(tier)
+            if (tier.ceiling == null || feeComparison.current_investable_balance <= tier.ceiling) break
+            lower = tier.ceiling
+          }
+          return (
           <div className="card" style={{ marginBottom: 24, fontSize: 13 }}>
-            <div className="label">What you'd give up to a 1%/yr advisor</div>
+            <div className="label">
+              Advisor Funds fee cost ({feeComparison.managed_holdings_count} holding{feeComparison.managed_holdings_count === 1 ? '' : 's'})
+            </div>
             <div style={{ marginTop: 8, color: 'var(--muted)' }}>
-              You currently pay about <strong>{feeComparison.diy_expense_ratio_pct}%/yr</strong> in fund expense ratios
-              on {fmt(feeComparison.current_investable_balance)} invested. A traditional {feeComparison.aum_fee_pct}%/yr
-              AUM advisor (the fee model firms like Creative Planning use) would add about{' '}
-              <strong>{fmt(feeComparison.first_year_aum_fee_dollars)}</strong> this year alone.
+              Scoped to only the account(s) marked "Advisor Funds" on Accounts — not your whole portfolio.
+              That balance (<strong>{fmt(feeComparison.current_investable_balance)}</strong>) already carries about{' '}
+              <strong>{feeComparison.diy_expense_ratio_pct}%/yr</strong> in fund expense ratios. Its advisory-fee schedule
+              ({reachedTiers.map((tier, i) => (
+                <span key={i}>{i > 0 ? ', ' : ''}{tier.rate_pct}%{tier.ceiling ? ` up to ${fmt(tier.ceiling)}` : ' above that'}</span>
+              ))}) adds about <strong>{fmt(feeComparison.first_year_aum_fee_dollars)}</strong> this year alone
+              (an effective {feeComparison.effective_aum_fee_pct_this_year}%/yr on the current balance).
             </div>
             <div style={{ marginTop: 8, fontSize: 20, fontWeight: 700, color: 'var(--amber)' }}>
               {fmt(feeComparison.lifetime_opportunity_cost)}
             </div>
             <div style={{ color: 'var(--muted)', marginTop: 4 }}>
               projected cost over {feeComparison.years} years at {feeComparison.expected_return_pct}%/yr growth, compounded —
-              the gap between {fmt(feeComparison.diy_future_value)} (current path) and {fmt(feeComparison.aum_future_value)} (with the added advisor fee).
+              the gap between {fmt(feeComparison.diy_future_value)} (managing this balance yourself) and {fmt(feeComparison.aum_future_value)} (with the Advisor Funds fee).
             </div>
           </div>
-        )}
+          )
+        })()}
         </>
       )}
       {allocation?.glide_path?.active && <details className="card" style={{ marginBottom: 24 }}><summary>Active glide path — age {allocation.glide_path.current_age}</summary><p style={{ fontSize: 12, color: 'var(--muted)' }}>Coach is using the age-specific targets below.</p>{(allocation.glide_path.preview || []).map(row => <div key={row.age} style={{ fontSize: 12, padding: '4px 0', borderTop: '1px solid var(--border)' }}><strong>Age {row.age}</strong> · {Object.entries(row.targets).filter(([, value]) => value).map(([key, value]) => `${key.replace('target_', '').replace('_pct', '').replace(/_/g, ' ')} ${value}%`).join(' · ')}</div>)}</details>}

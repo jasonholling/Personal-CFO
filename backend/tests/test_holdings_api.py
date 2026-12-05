@@ -12,10 +12,10 @@ holdings_engine's allocation math end to end.
 """
 
 
-def _create_account(client, account_type="taxable", name="Test Account"):
+def _create_account(client, account_type="taxable", name="Test Account", managed_by_advisor=False):
     r = client.post("/api/accounts", json={
         "name": name, "account_type": account_type, "owner": "jason", "institution": "Test Institution",
-        "balance": 100000,
+        "balance": 100000, "managed_by_advisor": managed_by_advisor,
     })
     assert r.status_code == 200, r.text
     return r.json()
@@ -490,30 +490,97 @@ class TestHoldingExposuresRoundTrip:
 
 class TestPortfolioFeeComparison:
     def test_no_holdings_reports_no_data(self, client):
-        assert client.get("/api/portfolio/fee-comparison").json() == {"has_data": False}
+        body = client.get("/api/portfolio/fee-comparison").json()
+        assert body["has_data"] is False
+        assert body["reason"] == "no_advisor_managed_accounts"
 
-    def test_reflects_real_holdings_and_defaults_years_to_age_60(self, client, sample_inputs):
-        client.post("/api/planning-inputs", json=sample_inputs)  # jason_age=50 -> default years=10
+    def test_unmanaged_account_alone_reports_no_data(self, client):
+        # Regression (2026-09-15): the original version of this endpoint
+        # compared the WHOLE portfolio against a hypothetical AUM fee,
+        # even when nothing is actually under outside management --
+        # overstating a cost that isn't real. Only holdings inside an
+        # account marked managed_by_advisor should ever feed this.
         acc = _create_account(client)
         client.post("/api/holdings", json={
             "account_id": acc["id"], "security_name": "Vanguard 500 Index", "ticker": "VFIAX",
             "market_value": 500000, "asset_class": "us_large_cap", "expense_ratio": 0.0004,
         })
         body = client.get("/api/portfolio/fee-comparison").json()
+        assert body["has_data"] is False
+        assert body["reason"] == "no_advisor_managed_accounts"
+
+    def test_holding_level_externally_managed_flag_does_not_leak_in(self, client):
+        # Regression (2026-09-15, second finding): holdings.management_mode
+        # == "externally_managed" is a DIFFERENT, pre-existing concept
+        # (target-date/glide-path funds Coach shouldn't suggest
+        # rebalancing) that a real household already uses on accounts
+        # with NO advisor fee at all (an HSA, kids' 529s/Roths). This
+        # holding-level flag must NOT be read by the fee comparison --
+        # only the account-level managed_by_advisor flag counts.
+        unmanaged_acc = _create_account(client, name="HSA", managed_by_advisor=False)
+        tdf_holding = client.post("/api/holdings", json={
+            "account_id": unmanaged_acc["id"], "security_name": "Target Date 2050 Fund",
+            "market_value": 400000, "asset_class": "us_large_cap", "expense_ratio": 0.0004,
+        }).json()
+        client.patch(f"/api/holdings/{tdf_holding['id']}/management-mode", json={"management_mode": "externally_managed"})
+        body = client.get("/api/portfolio/fee-comparison").json()
+        assert body["has_data"] is False
+        assert body["reason"] == "no_advisor_managed_accounts"
+
+    def test_reflects_only_advisor_managed_accounts_and_defaults_years_to_age_60(self, client, sample_inputs):
+        client.post("/api/planning-inputs", json=sample_inputs)  # jason_age=50 -> default years=10
+        managed_acc = _create_account(client, name="Advisor Brokerage", managed_by_advisor=True)
+        client.post("/api/holdings", json={
+            "account_id": managed_acc["id"], "security_name": "Managed Fund",
+            "market_value": 300000, "asset_class": "us_large_cap", "expense_ratio": 0.0004,
+        })
+        # A holding in a DIFFERENT, un-flagged account must NOT count
+        # toward the managed balance, even in the same household.
+        diy_acc = _create_account(client, name="DIY Brokerage", managed_by_advisor=False)
+        client.post("/api/holdings", json={
+            "account_id": diy_acc["id"], "security_name": "DIY Fund",
+            "market_value": 200000, "asset_class": "us_bonds", "expense_ratio": 0.0003,
+        })
+        body = client.get("/api/portfolio/fee-comparison").json()
         assert body["has_data"] is True
-        assert body["current_investable_balance"] == 500000
+        assert body["current_investable_balance"] == 300000
+        assert body["managed_holdings_count"] == 1
         assert body["years"] == 10
         assert body["lifetime_opportunity_cost"] > 0
 
-    def test_years_and_aum_fee_pct_params_are_respected(self, client):
-        acc = _create_account(client)
+    def test_combines_balances_across_multiple_managed_accounts(self, client):
+        # A real Advisor Funds relationship often spans
+        # several accounts billed together against one combined tiered
+        # schedule, not each account separately.
+        acc1 = _create_account(client, name="Jason Roth", managed_by_advisor=True)
+        acc2 = _create_account(client, name="Justin IRA", managed_by_advisor=True)
         client.post("/api/holdings", json={
-            "account_id": acc["id"], "security_name": "Fund", "market_value": 500000,
+            "account_id": acc1["id"], "security_name": "Fund A", "market_value": 250000,
             "asset_class": "us_large_cap", "expense_ratio": 0.0004,
         })
-        body = client.get("/api/portfolio/fee-comparison?years=30&aum_fee_pct=0.02").json()
+        client.post("/api/holdings", json={
+            "account_id": acc2["id"], "security_name": "Fund B", "market_value": 250000,
+            "asset_class": "us_bonds", "expense_ratio": 0.0004,
+        })
+        body = client.get("/api/portfolio/fee-comparison").json()
+        assert body["has_data"] is True
+        assert body["current_investable_balance"] == 500000
+        assert body["managed_holdings_count"] == 2
+
+    def test_years_param_is_respected(self, client):
+        acc = _create_account(client, managed_by_advisor=True)
+        client.post("/api/holdings", json={
+            "account_id": acc["id"], "security_name": "Managed Fund", "market_value": 500000,
+            "asset_class": "us_large_cap", "expense_ratio": 0.0004,
+        })
+        body = client.get("/api/portfolio/fee-comparison?years=30").json()
         assert body["years"] == 30
-        assert body["aum_fee_pct"] == 2.0
+        # Full real advisory-fee schedule (2026-09-15) -- just check the
+        # first tier and that it's the expected 8 tiers, rather than
+        # duplicating the whole schedule as a second copy in the test.
+        assert len(body["fee_schedule"]) == 8
+        assert body["fee_schedule"][0] == {"ceiling": 500000, "rate_pct": 1.2}
+        assert body["fee_schedule"][-1] == {"ceiling": None, "rate_pct": 0.25}
 
 
 class TestTaxLotsAndQuotePreview:

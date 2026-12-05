@@ -1702,6 +1702,26 @@ class TestRetirementToolsEndpoints:
         assert r.status_code == 200
         assert r.json()["target_ret_age"] == 65
 
+    def test_coast_fi_curve_endpoint(self, client, sample_inputs, sample_accounts):
+        _seed_planning_inputs(client, sample_inputs)
+        _seed_accounts(client, sample_accounts)
+        r = client.get("/api/retirement-tools/coast-fi-curve")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["has_data"] is True
+        assert len(data["points"]) == 15
+
+    def test_coast_fi_curve_endpoint_respects_horizon_years(self, client, sample_inputs, sample_accounts):
+        _seed_planning_inputs(client, sample_inputs)
+        _seed_accounts(client, sample_accounts)
+        r = client.get("/api/retirement-tools/coast-fi-curve?horizon_years=5")
+        assert r.status_code == 200
+        assert len(r.json()["points"]) == 5
+
+    def test_coast_fi_curve_endpoint_rejects_out_of_range_horizon(self, client):
+        assert client.get("/api/retirement-tools/coast-fi-curve?horizon_years=0").status_code == 400
+        assert client.get("/api/retirement-tools/coast-fi-curve?horizon_years=31").status_code == 400
+
     def test_pension_vs_lump_sum_endpoint(self, client):
         r = client.post("/api/retirement-tools/pension-vs-lump-sum", json={
             "monthly_pension": 3000, "lump_sum": 400000,

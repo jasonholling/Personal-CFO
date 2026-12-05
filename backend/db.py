@@ -179,6 +179,21 @@ def init_db():
         # Default 0 (every existing account, every other strategy) is a
         # complete no-op.
         ("held_back_from_withdrawal", "INTEGER DEFAULT 0"),
+        # AUM fee comparison (2026-09-15): a genuinely DIFFERENT concept
+        # from holdings.management_mode=='externally_managed' above --
+        # that flag means "don't suggest rebalancing this fund, it's a
+        # target-date/glide-path fund managed by the fund company," and
+        # this household already uses it that way on several accounts
+        # (HSA, kids' 529s/Roths) that carry NO outside advisor fee at
+        # all. Reusing it for the fee-comparison calculator would have
+        # silently pulled all of those into the "AUM-managed balance,"
+        # overstating the real cost (caught 2026-09-15 when the actual
+        # 3 fee-paying accounts turned out not to overlap with most of
+        # what was already flagged externally_managed). This is a
+        # separate, ACCOUNT-level flag: "this specific account is billed
+        # a real AUM advisor fee" -- an AUM relationship is billed per
+        # account (or across a small set of them), not per fund.
+        ("managed_by_advisor", "INTEGER DEFAULT 0"),
     ]
     for col, typedef in accounts_migrations:
         if col not in accounts_cols:

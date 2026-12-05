@@ -444,6 +444,9 @@ export function MonteCarloSection({ retAge, ssTiming, overrides, jasonRetAge, ju
   const RunSummaryContext = medianFinalBalance != null ? (
     <div style={{ fontSize:12, color:'var(--text2)', marginTop:10, lineHeight:1.6 }}>
       <div>Typical (median) outcome: <strong style={{ color:'var(--text1)' }}>{fmtK(medianFinalBalance)}</strong> remaining at the end of the plan — most simulations look like this, not the worst case.</div>
+      {data.p90_final_balance != null && (
+        <div style={{ color:GREEN, marginTop:2 }}>Best-case (top 10% of outcomes): <strong>{fmtK(data.p90_final_balance)}</strong> remaining — kind markets leave you with meaningfully more than the typical case.</div>
+      )}
       {p10DepletionRow && (
         <div style={{ color:RED, marginTop:2 }}>Bottom 10% of outcomes run out of money around age {p10DepletionRow.age}.</div>
       )}

@@ -51,3 +51,6 @@ Covers every backend module: `db.py` (schema/migrations), `task_engine.py` (auto
 Runs on every push/PR, two jobs:
 - **secrets** — **gitleaks** (generic API-key/token/credential scanning) plus `scripts/check_sensitive_data.py`, a project-specific regression test that fails the build if any of the real numbers/names from the 2026-08-26 incident (or `cfo.db`/`.env`/Finder-duplicate files) ever reappear in tracked source. If you find a *new* instance of real personal data hardcoded in source, add it to `SENSITIVE_STRINGS` in that script rather than assuming the existing list covers it — it's a denylist of known past leaks, not a general secret scanner.
 - **backend-tests** — runs the pytest suite above.
+
+## Ownership
+This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.

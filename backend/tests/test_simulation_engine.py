@@ -218,6 +218,23 @@ class TestRunMonteCarlo:
         accounts = [{"name": "Brokerage", "account_type": "taxable", "owner": "joint", "balance": 1_000_000}]
         mc = run_monte_carlo(inputs, accounts, ret_age=67, ss_timing="early")
         assert mc["median_final_balance"] == pytest.approx(934778, abs=1)
+        # p90_final_balance (2026-09-15, upside highlight): with zero
+        # simulated variance every trial converges to the same ending
+        # balance, so the 90th percentile must equal the median exactly,
+        # not just be "close" -- a real bug here (e.g. reading the wrong
+        # sorted index) would still often look plausible on noisy data.
+        assert mc["p90_final_balance"] == pytest.approx(934778, abs=1)
+
+    def test_p90_final_balance_is_at_or_above_the_median(self, sample_inputs):
+        accounts = [{"name": "Brokerage", "account_type": "taxable", "owner": "joint", "balance": 1_000_000}]
+        mc = run_monte_carlo(sample_inputs, accounts, ret_age=60, ss_timing="early")
+        assert mc["p90_final_balance"] >= mc["median_final_balance"]
+
+    def test_p90_final_balance_present_in_two_age_mode(self, sample_inputs):
+        accounts = [{"name": "Brokerage", "account_type": "taxable", "owner": "joint", "balance": 1_000_000}]
+        mc = run_monte_carlo(sample_inputs, accounts, jason_ret_age=62, justin_ret_age=60, ss_timing="early")
+        assert mc["mode"] == "two_age"
+        assert mc["p90_final_balance"] >= mc["median_final_balance"]
 
     def test_ss_claimed_before_retirement_gets_pre_retirement_cola_stress(self, sample_inputs, monkeypatch):
         """Same fix, checked via run_stress_tests too (not just Monte

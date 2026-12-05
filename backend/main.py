@@ -202,6 +202,14 @@ class Account(BaseModel):
     # is 'hold_back_reserved' (see _apply_account_holdback in this file);
     # a no-op under every other strategy, including the default.
     held_back_from_withdrawal: bool = False
+    # Advisor Funds fee comparison (2026-09-15) — a real outside advisor
+    # relationship is billed per account, not per fund, so this is
+    # deliberately a separate account-level flag
+    # from holdings.management_mode == "externally_managed" (which means
+    # "target-date/glide-path fund, don't suggest rebalancing it" and is
+    # unrelated to whether any advisor fee applies). Only holdings inside
+    # an account with this set feed /api/portfolio/fee-comparison.
+    managed_by_advisor: bool = False
 
     @field_validator("investment_menu_mode")
     @classmethod
@@ -906,11 +914,11 @@ def get_account_freshness():
 def create_account(account: Account):
     conn = get_db()
     cur = conn.execute(
-        "INSERT INTO accounts (name, account_type, owner, institution, balance, notes, interest_rate, minimum_payment, term_months, stock_allocation_pct, expense_ratio, monthly_rental_income, monthly_rental_expenses, portfolio_account_type, investment_menu_mode, held_back_from_withdrawal) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO accounts (name, account_type, owner, institution, balance, notes, interest_rate, minimum_payment, term_months, stock_allocation_pct, expense_ratio, monthly_rental_income, monthly_rental_expenses, portfolio_account_type, investment_menu_mode, held_back_from_withdrawal, managed_by_advisor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (account.name, account.account_type, account.owner, account.institution, account.balance, account.notes,
          account.interest_rate, account.minimum_payment, account.term_months, account.stock_allocation_pct, account.expense_ratio,
          account.monthly_rental_income, account.monthly_rental_expenses, account.portfolio_account_type, account.investment_menu_mode,
-         account.held_back_from_withdrawal)
+         account.held_back_from_withdrawal, account.managed_by_advisor)
     )
     conn.commit()
     account.id = cur.lastrowid
@@ -921,11 +929,11 @@ def create_account(account: Account):
 def update_account(account_id: int, account: Account):
     conn = get_db()
     updated = conn.execute(
-        "UPDATE accounts SET name=?, account_type=?, owner=?, institution=?, balance=?, notes=?, interest_rate=?, minimum_payment=?, term_months=?, stock_allocation_pct=?, expense_ratio=?, monthly_rental_income=?, monthly_rental_expenses=?, portfolio_account_type=?, investment_menu_mode=?, held_back_from_withdrawal=? WHERE id=?",
+        "UPDATE accounts SET name=?, account_type=?, owner=?, institution=?, balance=?, notes=?, interest_rate=?, minimum_payment=?, term_months=?, stock_allocation_pct=?, expense_ratio=?, monthly_rental_income=?, monthly_rental_expenses=?, portfolio_account_type=?, investment_menu_mode=?, held_back_from_withdrawal=?, managed_by_advisor=? WHERE id=?",
         (account.name, account.account_type, account.owner, account.institution, account.balance, account.notes,
          account.interest_rate, account.minimum_payment, account.term_months, account.stock_allocation_pct, account.expense_ratio,
          account.monthly_rental_income, account.monthly_rental_expenses, account.portfolio_account_type, account.investment_menu_mode,
-         account.held_back_from_withdrawal, account_id)
+         account.held_back_from_withdrawal, account.managed_by_advisor, account_id)
     ).rowcount
     conn.commit()
     conn.close()
@@ -1875,31 +1883,50 @@ def get_portfolio_allocation():
     return result
 
 @app.get("/api/portfolio/fee-comparison")
-def get_portfolio_fee_comparison(years: int = None, aum_fee_pct: float = 0.01):
-    """What you actually pay today in fund-level expense ratios
-    (holdings_engine.blended_expense_ratio) vs. what a traditional AUM
-    advisor -- the fee model firms like Creative Planning use -- would
-    cost, compounded over `years`. `years` defaults to years until age 60
-    (the same "headline scenario" retirement-age convention every other
-    retirement-tools calculator in this app defaults to), or 20 if
-    planning inputs aren't set yet."""
+def get_portfolio_fee_comparison(years: int = None):
+    """The "Advisor Funds" cost comparison: what you actually pay today
+    in fund-level expense ratios vs. what the outside advisor's
+    assets-under-management fee costs, compounded over `years` -- scoped
+    to ONLY holdings inside an account marked managed_by_advisor (set
+    on Accounts), not the whole portfolio.
+
+    Deliberately NOT holdings.management_mode == "externally_managed":
+    that flag means "target-date/glide-path fund, don't suggest
+    rebalancing it" and is a per-HOLDING concept unrelated to any
+    advisor fee -- a real household can (and did, caught 2026-09-15)
+    already use it on an HSA and kids' 529s/Roths that carry no advisor
+    fee at all, which would have silently inflated the "Advisor Funds
+    balance" here to include money that isn't actually billed anything.
+    A real advisor relationship is billed per ACCOUNT (or across a
+    specific small set of them), which is what managed_by_advisor models
+    instead. `years` defaults to years until age 60 (the same "headline
+    scenario" retirement-age convention every other retirement-tools
+    calculator in this app defaults to), or 20 if planning inputs aren't
+    set yet."""
     conn = get_db()
     accounts, holdings, policy = _load_portfolio_context(conn)
     inputs_row = conn.execute("SELECT * FROM planning_inputs WHERE id=1").fetchone()
     conn.close()
-    if not holdings:
-        return {"has_data": False}
+    managed_account_ids = {a["id"] for a in accounts if a.get("managed_by_advisor")}
+    managed_holdings = [h for h in holdings if h.get("account_id") in managed_account_ids]
+    if not managed_holdings:
+        return {
+            "has_data": False,
+            "reason": "no_advisor_managed_accounts",
+            "message": "Mark the Advisor Funds account(s) on the Accounts page to see this comparison.",
+        }
     inputs = dict(inputs_row) if inputs_row else {}
     if years is None:
         years = max(1, 60 - int(inputs["jason_age"])) if inputs.get("jason_age") else 20
     from holdings_engine import aum_fee_opportunity_cost
     result = aum_fee_opportunity_cost(
-        holdings, years=years, aum_fee_pct=aum_fee_pct,
+        managed_holdings, years=years,
         expected_return=inputs.get("expected_return_pre_retirement", 0.07),
     )
     if result is None:
         return {"has_data": False}
     result["has_data"] = True
+    result["managed_holdings_count"] = len(managed_holdings)
     return result
 
 @app.post("/api/portfolio/contribution-destination")
@@ -3291,6 +3318,25 @@ def get_coast_fi(target_ret_age: int = 60, ss_timing: str = "early"):
     from retirement_tools_engine import coast_fi_status
     return coast_fi_status(dict(inputs_row), accounts, target_ret_age, ss_timing,
                             life_events=life_events, surplus_allocations=surplus_allocations)
+
+@app.get("/api/retirement-tools/coast-fi-curve")
+def get_coast_fi_curve(ss_timing: str = "early", horizon_years: int = 15):
+    """"Retire-Earlier Explorer" -- see retirement_tools_engine.
+    coast_fi_curve's own docstring."""
+    conn = get_db()
+    inputs_row = conn.execute("SELECT * FROM planning_inputs WHERE id=1").fetchone()
+    accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts").fetchall()]
+    life_events = _get_active_life_events(conn)
+    surplus_allocations = _get_relevant_surplus_allocations(conn)
+    conn.close()
+    if not inputs_row:
+        raise HTTPException(status_code=400, detail="Planning inputs not set yet")
+    if horizon_years < 1 or horizon_years > 30:
+        raise HTTPException(status_code=400, detail="horizon_years must be between 1 and 30")
+    from retirement_tools_engine import coast_fi_curve
+    return coast_fi_curve(dict(inputs_row), accounts, ss_timing,
+                           life_events=life_events, surplus_allocations=surplus_allocations,
+                           horizon_years=horizon_years)
 
 class PensionVsLumpSumRequest(BaseModel):
     monthly_pension: float

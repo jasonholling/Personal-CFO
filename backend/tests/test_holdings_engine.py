@@ -20,7 +20,8 @@ from holdings_engine import (
     recommend_multi_account_contribution_destination,
     recommend_rebalance_actions,
     concentration_flags, expense_ratio_flags, duplicate_exposure_flags, unclassified_flags,
-    parse_holdings_csv, blended_expected_return, blended_expense_ratio, aum_fee_opportunity_cost, ASSET_CLASSES,
+    parse_holdings_csv, blended_expected_return, blended_expense_ratio, aum_fee_opportunity_cost, _tiered_fee_dollars,
+    DEFAULT_AUM_FEE_SCHEDULE, ASSET_CLASSES,
     is_closed_menu_account, eligible_options_for_account, is_option_actionable,
     CLOSED_MENU_TYPES, OPEN_UNIVERSE_TYPES, propose_account_option_mix,
     policy_included_holdings, blended_portfolio_volatility,
@@ -992,6 +993,35 @@ class TestBlendedExpenseRatio:
         assert blended_expense_ratio([holding(1, 1, market_value=50000, expense_ratio=None)]) is None
 
 
+class TestTieredFeeDollars:
+    def test_balance_under_first_ceiling_pays_the_first_tier_rate_only(self):
+        assert _tiered_fee_dollars(300000, ((500_000, 0.012),)) == pytest.approx(3600)
+
+    def test_balance_above_the_last_ceiling_extends_the_last_rate(self):
+        # $600k on a single-tier (500k, 1.2%) schedule: 1.2% on the
+        # first 500k, then the SAME 1.2% (the last/only tier's rate)
+        # on the remaining 100k -- extending, not a cliff to $0.
+        assert _tiered_fee_dollars(600000, ((500_000, 0.012),)) == pytest.approx(7200)
+
+    def test_real_default_schedule_at_3_million(self):
+        # 500k @ 1.20% + 1,500k @ 1.00% + 1,000k @ 0.85%
+        # = 6000 + 15000 + 8500 = 29500
+        assert _tiered_fee_dollars(3_000_000, DEFAULT_AUM_FEE_SCHEDULE) == pytest.approx(29500)
+
+    def test_real_default_schedule_top_tier_extends_past_100_million(self):
+        # Every tier up to 100M, plus 0.25% on the remainder above it.
+        below_100m = _tiered_fee_dollars(100_000_000, DEFAULT_AUM_FEE_SCHEDULE)
+        assert _tiered_fee_dollars(110_000_000, DEFAULT_AUM_FEE_SCHEDULE) == pytest.approx(below_100m + 10_000_000 * 0.0025)
+
+    def test_marginal_not_cliff_across_multiple_tiers(self):
+        schedule = ((500_000, 0.012), (1_000_000, 0.010), (float("inf"), 0.008))
+        # 500k @ 1.2% + 400k @ 1.0% = 6000 + 4000 = 10000
+        assert _tiered_fee_dollars(900000, schedule) == pytest.approx(10000)
+
+    def test_zero_balance_is_zero_fee(self):
+        assert _tiered_fee_dollars(0, ((500_000, 0.012),)) == 0.0
+
+
 class TestAumFeeOpportunityCost:
     def test_no_holdings_returns_none(self):
         assert aum_fee_opportunity_cost([]) is None
@@ -999,16 +1029,24 @@ class TestAumFeeOpportunityCost:
     def test_zero_balance_returns_none(self):
         assert aum_fee_opportunity_cost([holding(1, 1, market_value=0, expense_ratio=0.0005)]) is None
 
-    def test_opportunity_cost_is_positive_and_grows_with_the_fee_rate(self):
+    def test_opportunity_cost_is_positive_and_grows_with_a_higher_fee_schedule(self):
         household = [holding(1, 1, market_value=500000, expense_ratio=0.0005)]
-        low = aum_fee_opportunity_cost(household, years=20, aum_fee_pct=0.005)
-        high = aum_fee_opportunity_cost(household, years=20, aum_fee_pct=0.01)
+        low = aum_fee_opportunity_cost(household, years=20, fee_schedule=((500_000, 0.005),))
+        high = aum_fee_opportunity_cost(household, years=20, fee_schedule=((500_000, 0.01),))
         assert low["lifetime_opportunity_cost"] > 0
         assert high["lifetime_opportunity_cost"] > low["lifetime_opportunity_cost"]
 
-    def test_first_year_fee_is_a_simple_percentage_of_balance(self):
-        result = aum_fee_opportunity_cost([holding(1, 1, market_value=1_000_000, expense_ratio=0.0)], aum_fee_pct=0.01)
-        assert result["first_year_aum_fee_dollars"] == 10000
+    def test_first_year_fee_matches_the_tiered_schedule(self):
+        result = aum_fee_opportunity_cost([holding(1, 1, market_value=1_000_000, expense_ratio=0.0)],
+                                           fee_schedule=((500_000, 0.012),))
+        # 500k @ 1.2% + 500k (extends the last tier) @ 1.2% = 12000
+        assert result["first_year_aum_fee_dollars"] == 12000
+
+    def test_only_the_first_tier_applies_below_its_ceiling(self):
+        result = aum_fee_opportunity_cost([holding(1, 1, market_value=300000, expense_ratio=0.0)],
+                                           fee_schedule=((500_000, 0.012),))
+        assert result["first_year_aum_fee_dollars"] == 3600
+        assert result["effective_aum_fee_pct_this_year"] == pytest.approx(1.2, abs=0.01)
 
     def test_longer_horizon_compounds_to_a_larger_opportunity_cost(self):
         household = [holding(1, 1, market_value=500000, expense_ratio=0.0004)]
@@ -1023,6 +1061,11 @@ class TestAumFeeOpportunityCost:
 
     def test_zero_years_returns_none(self):
         assert aum_fee_opportunity_cost([holding(1, 1, market_value=500000, expense_ratio=0.001)], years=0) is None
+
+    def test_fee_schedule_echoed_back_with_null_ceiling_for_infinity(self):
+        result = aum_fee_opportunity_cost([holding(1, 1, market_value=100000, expense_ratio=0.0)],
+                                           fee_schedule=((500_000, 0.012), (float("inf"), 0.01)))
+        assert result["fee_schedule"] == [{"ceiling": 500000, "rate_pct": 1.2}, {"ceiling": None, "rate_pct": 1.0}]
 
 
 class TestAccountInvestmentOptionEligibility:

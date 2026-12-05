@@ -6,6 +6,7 @@ from retirement_tools_engine import (
     marginal_rate,
     run_rmd_planning,
     coast_fi_status,
+    coast_fi_curve,
     pension_vs_lump_sum,
     estimate_pension_lump_sum,
     backdoor_roth_eligibility,
@@ -264,6 +265,42 @@ class TestCoastFiStatus:
         # still returns gracefully rather than raising.
         result = coast_fi_status(sample_inputs, [], target_ret_age=60)
         assert result["has_data"] is True  # zero accounts is still a valid (if trivial) scenario
+
+
+class TestCoastFiCurve:
+    def test_sweeps_the_expected_age_range(self, sample_inputs, sample_accounts):
+        # jason_age=50 -> ages 51..65 for the default 15-year horizon.
+        result = coast_fi_curve(sample_inputs, sample_accounts)
+        assert result["has_data"] is True
+        assert [p["target_ret_age"] for p in result["points"]] == list(range(51, 66))
+
+    def test_horizon_years_bounds_the_sweep(self, sample_inputs, sample_accounts):
+        result = coast_fi_curve(sample_inputs, sample_accounts, horizon_years=5)
+        assert [p["target_ret_age"] for p in result["points"]] == list(range(51, 56))
+
+    def test_coast_percent_climbs_toward_100_as_target_age_moves_out(self, sample_inputs, sample_accounts):
+        # A modest balance not yet coast-FI at the nearest age should
+        # trend upward (more years for growth to close the gap) rather
+        # than swing arbitrarily -- checked loosely (>=, not strictly
+        # monotonic) since a household's own capitalized-need curve can
+        # have small non-monotonic wiggles year to year.
+        inputs = {**sample_inputs, "retirement_income_today_dollars": 90000}
+        result = coast_fi_curve(inputs, sample_accounts, horizon_years=10)
+        first, last = result["points"][0], result["points"][-1]
+        assert last["coast_percent"] >= first["coast_percent"] - 5
+
+    def test_earliest_coast_age_is_the_first_age_marked_coast_fi(self, sample_inputs, sample_accounts):
+        result = coast_fi_curve(sample_inputs, sample_accounts)
+        if result["earliest_coast_age"] is not None:
+            marked = next(p for p in result["points"] if p["target_ret_age"] == result["earliest_coast_age"])
+            assert marked["is_coast_fi"] is True
+            earlier = [p for p in result["points"] if p["target_ret_age"] < result["earliest_coast_age"]]
+            assert all(not p["is_coast_fi"] for p in earlier)
+
+    def test_no_accounts_still_returns_a_curve(self, sample_inputs):
+        result = coast_fi_curve(sample_inputs, [], horizon_years=3)
+        assert result["has_data"] is True
+        assert len(result["points"]) == 3
 
 
 class TestPensionVsLumpSum:

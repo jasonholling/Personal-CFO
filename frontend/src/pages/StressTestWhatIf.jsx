@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import axios from 'axios'
+import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
 import { useScenario } from '../hooks/useScenario'
 import { usePersonNames } from '../hooks/usePersonNames'
 import { SS_ANCHORS_DEFAULTS, ssAnchorsFromPlanningInputs } from '../hooks/useSsAnchors'
@@ -40,7 +41,9 @@ const TABS = [
 // hardcoding target_ret_age=60 the way the Retirement Tools version did.
 function CoastFiSection({ retAge, ssTiming }) {
   const [coastFi, setCoastFi] = useState(null)
+  const [curve, setCurve] = useState(null)
   const genRef = useRef(0)
+  const curveGenRef = useRef(0)
 
   useEffect(() => {
     const version = ++genRef.current
@@ -53,6 +56,21 @@ function CoastFiSection({ retAge, ssTiming }) {
         }
       })
   }, [retAge, ssTiming])
+
+  // Retire-Earlier Explorer (2026-09-15): a positive, growth-framed
+  // companion to the single-age Coast FI check above -- doesn't depend
+  // on retAge (it sweeps its own range starting the year after your
+  // CURRENT age), so only ssTiming needs to be a dependency. Separate
+  // genRef from the Coast FI check above -- these are two independent
+  // request streams, and sharing one counter would drop a still-current
+  // response any time the OTHER effect happened to fire in between.
+  useEffect(() => {
+    const version = ++curveGenRef.current
+    setCurve(null)
+    axios.get('/api/retirement-tools/coast-fi-curve', { params: { ss_timing: ssTiming } })
+      .then(r => { if (version === curveGenRef.current) setCurve(r.data) })
+      .catch(() => { if (version === curveGenRef.current) setCurve({ has_data: false }) })
+  }, [ssTiming])
 
   if (coastFi?.fetch_error) {
     return <div className="card" style={{ marginBottom:24 }}><div style={{ fontSize:13, color:RED }}>Couldn't load Coast FI: {coastFi.fetch_error}</div></div>
@@ -102,6 +120,31 @@ function CoastFiSection({ retAge, ssTiming }) {
           {coastFi.barista_recommendation}
         </div>
       </div>
+
+      {curve?.has_data && (
+        <div className="card" style={{ marginTop:20 }}>
+          <div className="label" style={{ marginBottom:4 }}>Retire-Earlier Explorer</div>
+          <div style={{ fontSize:12, color:'var(--text2)', marginBottom:16 }}>
+            {curve.earliest_coast_age
+              ? <>Your current balance alone is projected to reach Coast FI by age <strong style={{ color:GREEN }}>{curve.earliest_coast_age}</strong> — every year after that, compounding alone gets you there without another dollar saved.</>
+              : `No age in the next ${curve.points.length} years reaches Coast FI on the current balance alone — saving more or extending the horizon both help.`}
+          </div>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={curve.points} margin={{ top:8, right:8, left:8, bottom:0 }}>
+              <XAxis dataKey="target_ret_age" tick={{ fontSize:11, fill:'var(--text3)' }} tickLine={false} axisLine={{ stroke:'var(--border)' }} />
+              <YAxis domain={[0, 100]} tick={{ fontSize:11, fill:'var(--text3)' }} tickLine={false} axisLine={false} width={32} />
+              <Tooltip formatter={(value) => `${value}%`} labelFormatter={(age) => `Retiring at ${age}`}
+                       contentStyle={{ background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:8, fontSize:12 }} />
+              {curve.earliest_coast_age && <ReferenceLine x={curve.earliest_coast_age} stroke={GREEN} strokeDasharray="4 2" />}
+              <Bar dataKey="coast_percent" radius={[4, 4, 0, 0]}>
+                {curve.points.map(p => (
+                  <Cell key={p.target_ret_age} fill={p.is_coast_fi ? GREEN : p.coast_percent >= 75 ? '#fbbf24' : p.coast_percent >= 40 ? '#fb923c' : RED} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </>
   )
 }
