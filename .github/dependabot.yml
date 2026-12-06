@@ -10,6 +10,10 @@ updates:
       minor-and-patch:
         update-types: ["minor", "patch"]
     ignore:
+      # recharts 3 draws all 12 chart pages and almost no tests cover them, so upgrade on purpose after
+      # someone has looked at the charts (build and the 116 tests pass under 3.11.3).
+      - dependency-name: "recharts"
+        versions: [">=3.0.0"]
       # Framework majors are deliberate migrations, not bot updates.
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
