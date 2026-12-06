@@ -10,9 +10,6 @@ updates:
       minor-and-patch:
         update-types: ["minor", "patch"]
     ignore:
-      # Major versions are deliberate upgrades, not bot updates.
-      - dependency-name: "recharts"
-        update-types: ["version-update:semver-major"]
       # Framework majors are deliberate migrations, not bot updates.
       - dependency-name: "react"
         update-types: ["version-update:semver-major"]
@@ -35,11 +32,6 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
-    ignore:
-      # Major versions are deliberate upgrades, not bot updates.
-      - dependency-name: "webauthn"
-        update-types: ["version-update:semver-major"]
-
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
