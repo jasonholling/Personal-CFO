@@ -8689,3 +8689,18 @@ coverage maintained).
 
 Branch: none yet — implemented directly, to be shipped via this
 session's own branch → commit → merge → push workflow.
+
+## 92. Kids' Trump Accounts (IRC 530A) (2026-12-22)
+
+New account_type `trump_account` and per-kid `monthly_trump` (kids table).
+`run_kids_projection` returns a `trump` track per kid, plus a `trump` value
+in each timeline row. No other track changes.
+
+- Contributions run through the year the child turns 17, one year earlier
+  than the 529/Roth/custodial cutoff of 18, because the law allows them only
+  before the calendar year in which the child turns 18.
+- The account balance includes donated stock. It grows at the same 7% as the
+  other equity tracks; single-stock risk is not modeled.
+- Figures are pre-tax. Donated stock and all growth are ordinary income on
+  withdrawal; `basis_at_18` is projected family contributions only.
+- No start-date input: contributions begin with the first projection year.

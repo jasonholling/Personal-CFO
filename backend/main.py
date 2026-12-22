@@ -861,6 +861,7 @@ class Kid(BaseModel):
     name: str
     age: int = 0
     monthly_529: float = 0
+    monthly_trump: float = 0
     display_order: int = 0
 
 MAX_KIDS = 5
@@ -3628,8 +3629,8 @@ def create_kid(kid: Kid):
     max_order = conn.execute("SELECT MAX(display_order) FROM kids").fetchone()[0]
     kid.display_order = (max_order + 1) if max_order is not None else 0
     cur = conn.execute(
-        "INSERT INTO kids (name, age, monthly_529, display_order) VALUES (?,?,?,?)",
-        (kid.name, kid.age, kid.monthly_529, kid.display_order)
+        "INSERT INTO kids (name, age, monthly_529, monthly_trump, display_order) VALUES (?,?,?,?,?)",
+        (kid.name, kid.age, kid.monthly_529, kid.monthly_trump, kid.display_order)
     )
     conn.commit()
     kid.id = cur.lastrowid
@@ -3640,8 +3641,8 @@ def create_kid(kid: Kid):
 def update_kid(kid_id: int, kid: Kid):
     conn = get_db()
     updated = conn.execute(
-        "UPDATE kids SET name=?, age=?, monthly_529=?, display_order=? WHERE id=?",
-        (kid.name, kid.age, kid.monthly_529, kid.display_order, kid_id)
+        "UPDATE kids SET name=?, age=?, monthly_529=?, monthly_trump=?, display_order=? WHERE id=?",
+        (kid.name, kid.age, kid.monthly_529, kid.monthly_trump, kid.display_order, kid_id)
     ).rowcount
     conn.commit()
     conn.close()

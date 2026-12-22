@@ -177,7 +177,7 @@ def _guess_institution(name: str) -> str:
 
 def get_net_worth_summary(accounts: List[Dict]) -> Dict:
     """Quick summary from parsed accounts."""
-    investment_types = {'roth_ira', 'ira', '401k', 'hsa', 'taxable', 'custodial'}
+    investment_types = {'roth_ira', 'ira', '401k', 'hsa', 'taxable', 'custodial', 'trump_account'}
     total_assets = sum(a['balance'] for a in accounts if a['account_type'] not in LIABILITY_TYPES)
     liabilities = sum(a['balance'] for a in accounts if a['account_type'] in LIABILITY_TYPES)
     investments = sum(a['balance'] for a in accounts if a['account_type'] in investment_types)

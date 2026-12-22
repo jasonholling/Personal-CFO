@@ -4,7 +4,7 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart,
 import { isPrivacyMode, MASK_CURRENCY } from '../utils/privacy'
 
 const fmt  = (n) => isPrivacyMode() ? MASK_CURRENCY : new Intl.NumberFormat('en-US', { style:'currency', currency:'USD', maximumFractionDigits:0 }).format(n)
-const fmtK = (n) => isPrivacyMode() ? MASK_CURRENCY : (n >= 1000000 ? `$${(n/1000000).toFixed(2)}M` : `$${(n/1000).toFixed(0)}K`)
+const fmtK = (n) => isPrivacyMode() ? MASK_CURRENCY : (Math.abs(n) < 1000 ? fmt(n) : n >= 1000000 ? `$${(n/1000000).toFixed(2)}M` : `$${(n/1000).toFixed(0)}K`)
 
 const CustomTooltip = ({ active, payload, label }) => {
   if (!active || !payload?.length) return null
@@ -41,13 +41,13 @@ const TimelineRow = ({ label, current, at18, mid, midLabel, at60, contrib, color
 )
 
 function KidView({ kid }) {
-  const { child, child_name, current_age, '529':s529, roth, custodial, bonds, timeline, roth_to_60 } = kid
+  const { child, child_name, current_age, '529':s529, roth, custodial, trump, bonds, timeline, roth_to_60 } = kid
 
-  const totalAt18 = s529.at_18 + roth.at_18 + custodial.at_18 + (bonds?.at_18 || 0)
+  const totalAt18 = s529.at_18 + roth.at_18 + custodial.at_18 + trump.at_18 + (bonds?.at_18 || 0)
   // 529 isn't included here — by 60 it's been spent on college (any
   // leftover up to $35k is already inside roth.at_60 via the rollover,
   // see roth['529_rollover']), so adding s529 again would double-count it.
-  const totalAt60 = roth.at_60 + custodial.at_60 + (bonds?.at_60 || 0)
+  const totalAt60 = roth.at_60 + custodial.at_60 + trump.at_60 + (bonds?.at_60 || 0)
 
   return (
     <div>
@@ -98,6 +98,19 @@ function KidView({ kid }) {
           at60={custodial.at_60}
           color="var(--amber)"
         />
+        {(trump.current > 0 || trump.monthly_contribution > 0) && (
+          <TimelineRow
+            label="Trump Account"
+            contrib={fmt(trump.monthly_contribution)}
+            note="Contributions end the year they turn 17. Pre-tax."
+            current={trump.current}
+            at18={trump.at_18}
+            mid={trump.at_24}
+            midLabel="Age 24"
+            at60={trump.at_60}
+            color="#c084fc"
+          />
+        )}
         {bonds?.current > 0 && (
           <TimelineRow
             label="Savings Bonds"
@@ -115,7 +128,7 @@ function KidView({ kid }) {
         <div style={{ display:'grid', gridTemplateColumns:'160px 1fr 1fr 1fr 1fr', gap:0, background:'var(--bg3)', borderTop:'2px solid var(--border2)' }}>
           <div style={{ padding:'14px 16px', fontWeight:700, fontSize:13 }}>Total</div>
           {[
-            { val: s529.current + roth.current + custodial.current + (bonds?.current||0), label:'Today' },
+            { val: s529.current + roth.current + custodial.current + trump.current + (bonds?.current||0), label:'Today' },
             { val: totalAt18, label:'Age 18' },
             { val: null, label:'—' },
             { val: totalAt60, label:'Total at 60' },
@@ -129,6 +142,14 @@ function KidView({ kid }) {
           ))}
         </div>
       </div>
+
+      {(trump.current > 0 || trump.monthly_contribution > 0) && (
+        <div style={{ fontSize:12, color:'var(--text2)', marginBottom:24, lineHeight:1.6 }}>
+          The Trump Account becomes a traditional IRA in the year {child_name} turns 18. Your own contributions
+          {trump.basis_at_18 > 0 && <> ({fmt(trump.basis_at_18)} projected)</>} are not taxed again; donated stock and all growth are
+          taxed as ordinary income when withdrawn, so this balance is worth less than the same amount in a Roth.
+        </div>
+      )}
 
       {/* Charts */}
       <div className="grid-2">
@@ -151,6 +172,9 @@ function KidView({ kid }) {
               <Area type="monotone" dataKey="529"       name="529"       stroke="#4f9cf9" strokeWidth={2} fill={`url(#g529_${child})`} />
               <Area type="monotone" dataKey="roth"      name="Roth IRA"  stroke="#34d399" strokeWidth={2} fill={`url(#groth_${child})`} />
               <Area type="monotone" dataKey="custodial" name="Custodial" stroke="#fbbf24" strokeWidth={2} fill="none" strokeDasharray="4 2" />
+              {(trump.current > 0 || trump.monthly_contribution > 0) && (
+                <Area type="monotone" dataKey="trump" name="Trump Account" stroke="#c084fc" strokeWidth={2} fill="none" />
+              )}
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -198,12 +222,12 @@ export default function Kids({ hideTitle = false }) {
     <div>
       {!hideTitle && <h1 className="section-title">Kids</h1>}
       <div style={{ padding:'20px', background:'rgba(251,191,36,0.08)', border:'1px solid rgba(251,191,36,0.2)', borderRadius:8, color:'var(--amber)', fontSize:13 }}>
-        ⚠ No kids added yet — add one in Settings to see 529/Roth/custodial projections here.
+        ⚠ No kids added yet — add one in Settings to see 529/Roth/custodial/Trump Account projections here.
       </div>
     </div>
   )
 
-  const hasAccounts = kids.some(k => k['529'].current > 0 || k.roth.current > 0 || k.custodial.current > 0)
+  const hasAccounts = kids.some(k => k['529'].current > 0 || k.roth.current > 0 || k.custodial.current > 0 || k.trump.current > 0)
 
   return (
     <div>

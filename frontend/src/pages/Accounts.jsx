@@ -18,6 +18,7 @@ const ACCOUNT_TYPES = [
   { value: 'hsa', label: 'HSA' },
   { value: '529', label: '529 Education' },
   { value: 'custodial', label: 'Custodial (UGMA/UTMA)' },
+  { value: 'trump_account', label: 'Trump Account (530A)' },
   { value: 'real_estate', label: 'Real Estate (Equity)' },
   { value: 'business', label: 'Business Asset' },
   { value: 'insurance', label: 'Life Insurance CSV' },
@@ -53,7 +54,7 @@ const ownerOptions = (names, kids) => [
 
 const TYPE_GROUPS = {
   'Cash': ['checking', 'savings'],
-  'Investments': ['taxable', 'roth_ira', 'ira', '401k', 'hsa', 'custodial'],
+  'Investments': ['taxable', 'roth_ira', 'ira', '401k', 'hsa', 'custodial', 'trump_account'],
   'Education': ['529'],
   'Real Estate & Business': ['real_estate', 'business'],
   'Other': ['insurance', 'other'],
