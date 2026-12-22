@@ -45,7 +45,7 @@ const CATEGORY_COLORS = {
 
 const assetClassLabel = assetClass => assetClass.replace(/_/g, ' ')
 const ALLOCATION_COLORS = ['#6ea8fe', '#56c7b5', '#f4b860', '#b894ee', '#f08080', '#79b8ff', '#c5d86d', '#f4a261', '#9aa7bd', '#d986ba']
-const CONTRIBUTION_ACCOUNT_TYPES = new Set(['401k', 'roth_401k', 'ira', 'roth_ira', 'hsa', 'taxable', 'brokerage', '529', 'custodial', 'trust'])
+const CONTRIBUTION_ACCOUNT_TYPES = new Set(['401k', 'roth_401k', 'ira', 'roth_ira', 'hsa', 'taxable', 'brokerage', '529', 'custodial', 'trump_account', 'trust'])
 
 function AllocationComparisonChart({ comparison }) {
   const rows = Object.entries(comparison?.by_class || {})

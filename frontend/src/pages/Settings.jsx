@@ -5,7 +5,7 @@ import { useKids } from '../hooks/useKids'
 import ClaimAgeSlider from '../components/ClaimAgeSlider'
 
 const MAX_KIDS = 5
-const EMPTY_KID = { name: '', age: 0, monthly_529: 0 }
+const EMPTY_KID = { name: '', age: 0, monthly_529: 0, monthly_trump: 0 }
 
 // Kids-variable-count (2026-09-09) — replaced the old fixed "Child 1
 // Name"/"Child 2 Name" + "Kids — Ages & 529 Contributions" rows (always
@@ -23,7 +23,7 @@ function KidsSection() {
   const [draft, setDraft] = useState(EMPTY_KID)
   const [busy, setBusy] = useState(false)
 
-  const startEdit = (kid) => { setEditingId(kid.id); setDraft({ name: kid.name, age: kid.age, monthly_529: kid.monthly_529 }) }
+  const startEdit = (kid) => { setEditingId(kid.id); setDraft({ name: kid.name, age: kid.age, monthly_529: kid.monthly_529, monthly_trump: kid.monthly_trump ?? 0 }) }
   const startAdd  = () => { setEditingId('new'); setDraft(EMPTY_KID) }
   const cancel    = () => { setEditingId(null); setDraft(EMPTY_KID) }
 
@@ -60,12 +60,13 @@ function KidsSection() {
               <TextInput value={draft.name} onChange={v => setDraft(d => ({ ...d, name: v }))} style={{ width:120, textAlign:'left' }} />
               <NumInput value={draft.age} onChange={v => setDraft(d => ({ ...d, age: v }))} suffix="yrs old" />
               <NumInput value={draft.monthly_529} onChange={v => setDraft(d => ({ ...d, monthly_529: v }))} prefix="$" suffix="/mo 529" />
+              <NumInput value={draft.monthly_trump} onChange={v => setDraft(d => ({ ...d, monthly_trump: v }))} prefix="$" suffix="/mo Trump Account" />
               <button className="btn-primary" onClick={save} disabled={busy || !draft.name.trim()}>Save</button>
               <button className="btn-secondary" onClick={cancel} disabled={busy}>Cancel</button>
             </div>
           ) : (
             <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-              <div style={{ fontSize:13 }}>{kid.name} <span style={{ color:'var(--text3)' }}>· age {kid.age} · ${kid.monthly_529}/mo 529</span></div>
+              <div style={{ fontSize:13 }}>{kid.name} <span style={{ color:'var(--text3)' }}>· age {kid.age} · ${kid.monthly_529}/mo 529 · ${kid.monthly_trump ?? 0}/mo Trump Account</span></div>
               <div style={{ display:'flex', gap:6 }}>
                 <button className="btn-secondary" onClick={() => startEdit(kid)}>Edit</button>
                 <button className="btn-secondary" onClick={() => remove(kid)}>Remove</button>
@@ -80,6 +81,7 @@ function KidsSection() {
           <TextInput value={draft.name} onChange={v => setDraft(d => ({ ...d, name: v }))} style={{ width:120, textAlign:'left' }} />
           <NumInput value={draft.age} onChange={v => setDraft(d => ({ ...d, age: v }))} suffix="yrs old" />
           <NumInput value={draft.monthly_529} onChange={v => setDraft(d => ({ ...d, monthly_529: v }))} prefix="$" suffix="/mo 529" />
+          <NumInput value={draft.monthly_trump} onChange={v => setDraft(d => ({ ...d, monthly_trump: v }))} prefix="$" suffix="/mo Trump Account" />
           <button className="btn-primary" onClick={save} disabled={busy || !draft.name.trim()}>Add</button>
           <button className="btn-secondary" onClick={cancel} disabled={busy}>Cancel</button>
         </div>

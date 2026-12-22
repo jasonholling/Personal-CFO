@@ -13,7 +13,7 @@ from typing import Dict, List
 from debt_engine import DEBT_TYPES
 
 CATEGORIES = {
-    "investment": ["roth_ira", "ira", "401k", "hsa", "taxable", "custodial"],
+    "investment": ["roth_ira", "ira", "401k", "hsa", "taxable", "custodial", "trump_account"],
     "savings":    ["checking", "savings"],
     "education":  ["529"],
     "real_estate":["real_estate"],

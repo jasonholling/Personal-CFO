@@ -96,7 +96,7 @@ const EMPTY_HOLDING_FORM = {
   expense_ratio: '', cost_basis: '', as_of_date: new Date().toISOString().slice(0, 10), externallyManaged: false, multiAsset: false, exposures: [{ asset_class: 'us_large_cap', weight_pct: '' }],
 }
 
-const INVESTMENT_ACCOUNT_TYPES = new Set(['401k', '403b', 'ira', 'roth_ira', 'hsa', '529', 'custodial', 'taxable', 'brokerage'])
+const INVESTMENT_ACCOUNT_TYPES = new Set(['401k', '403b', 'ira', 'roth_ira', 'hsa', '529', 'custodial', 'trump_account', 'taxable', 'brokerage'])
 
 // Display labels for Coach's own portfolio_account_type vocabulary
 // (holdings_engine.PORTFOLIO_ACCOUNT_TYPES -- deliberately separate from
@@ -112,7 +112,7 @@ const ACCOUNT_TYPE_LABELS = {
   brokerage: 'Taxable brokerage', taxable: 'Taxable brokerage',
   traditional_401k: 'Traditional 401(k)', roth_401k: 'Roth 401(k)', '401k': '401(k)', '403b': '403(b)',
   traditional_ira: 'Traditional IRA', ira: 'Traditional IRA', roth_ira: 'Roth IRA',
-  hsa: 'HSA', '529': '529 Education', custodial: 'Custodial (UGMA/UTMA)',
+  hsa: 'HSA', '529': '529 Education', custodial: 'Custodial (UGMA/UTMA)', trump_account: 'Trump Account (530A)',
   checking: 'Checking', savings: 'Savings', trust: 'Trust', other: 'Other',
 }
 const accountTypeLabel = t => ACCOUNT_TYPE_LABELS[t] || (t ? t.replace(/_/g, ' ') : t)

@@ -72,6 +72,7 @@ class TestResolvePortfolioAccountType:
     @pytest.mark.parametrize("legacy,expected", [
         ("taxable", "brokerage"), ("401k", "traditional_401k"), ("ira", "traditional_ira"),
         ("roth_ira", "roth_ira"), ("hsa", "hsa"), ("529", "529"), ("custodial", "custodial"),
+        ("trump_account", "trump_account"),
         ("checking", "checking"), ("savings", "savings"),
     ])
     def test_legacy_type_mapping(self, legacy, expected):
@@ -1073,7 +1074,7 @@ class TestAccountInvestmentOptionEligibility:
     #8, #9, #10, #13)."""
 
     def test_closed_menu_types_cover_401k_hsa_529_trust(self):
-        assert CLOSED_MENU_TYPES == {"traditional_401k", "roth_401k", "hsa", "529", "trust"}
+        assert CLOSED_MENU_TYPES == {"traditional_401k", "roth_401k", "hsa", "529", "trust", "trump_account"}
         for t in CLOSED_MENU_TYPES:
             assert is_closed_menu_account(t)
 

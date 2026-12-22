@@ -128,6 +128,7 @@ def init_db():
             name TEXT NOT NULL,
             age INTEGER NOT NULL DEFAULT 0,
             monthly_529 REAL NOT NULL DEFAULT 0,
+            monthly_trump REAL NOT NULL DEFAULT 0,
             display_order INTEGER NOT NULL DEFAULT 0
         );
 
@@ -442,9 +443,15 @@ def init_kids_table():
             name TEXT NOT NULL,
             age INTEGER NOT NULL DEFAULT 0,
             monthly_529 REAL NOT NULL DEFAULT 0,
+            monthly_trump REAL NOT NULL DEFAULT 0,
             display_order INTEGER NOT NULL DEFAULT 0
         );
     """)
+    # Trump Account contributions (2026-12-22): existing databases already
+    # have a kids table, so CREATE IF NOT EXISTS above won't add this.
+    kid_cols = {r[1] for r in conn.execute("PRAGMA table_info(kids)").fetchall()}
+    if "monthly_trump" not in kid_cols:
+        conn.execute("ALTER TABLE kids ADD COLUMN monthly_trump REAL NOT NULL DEFAULT 0")
     conn.commit()
     migrate_legacy_kids(conn)
     repair_dangling_legacy_education_goals(conn)

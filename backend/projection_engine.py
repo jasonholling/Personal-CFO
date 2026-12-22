@@ -247,6 +247,10 @@ SECOND_EARNER_NET_OF_TAX_FACTOR = 0.65
 # is this same value, so no separate constant is needed there anymore.
 KIDS_ROTH_MONTHLY_DEFAULT  = 0
 KIDS_CUST_MONTHLY_DEFAULT  = 0
+# Trump Accounts (IRC 530A): contributions are only allowed in calendar
+# years before the one in which the child turns 18, so the year they turn
+# 17 is the last one. One year earlier than the 529/Roth/custodial cutoff.
+TRUMP_LAST_CONTRIBUTION_AGE = 17
 
 # Account owner convention for a kid: f"{KID_OWNER_PREFIX}{kid_id}" (e.g.
 # "kid_7"), keyed to that kid's own stable database id rather than a
@@ -3306,6 +3310,28 @@ def run_kids_projection(accounts: List[Dict], inputs: Dict = None,
         proj_roth_at_22 = _fv(proj_roth_at_18, roth_return, 4) + roth_rollover
         proj_roth_at_60 = _fv(proj_roth_at_22, roth_return, years_18_to_60 - 4)
 
+        # Trump Account. The balance entered on Accounts is the whole account,
+        # donated stock included; it grows at the same equity rate as the
+        # other tracks. Each projection year is the calendar year in which
+        # the child turns `current_age + yr`, so an 11-year-old at the end of
+        # 2026 gets contributions for 2027 (turns 12) through the year they
+        # turn 17. Contributions compound monthly in both the headline
+        # figures and the timeline, so the two agree exactly.
+        #
+        # All figures are PRE-TAX. After 17 this is a traditional IRA: the
+        # family's own contributions are after-tax basis, but donated stock
+        # and all growth are ordinary income when withdrawn. `basis_at_18`
+        # counts only the future contributions projected here, because the
+        # app doesn't record how much of today's balance is prior basis.
+        monthly_trump = float(kid.get("monthly_trump", 0) or 0)
+        bal_trump = sum(a["balance"] for a in accounts if a["account_type"]=="trump_account" and a["owner"]==child)
+        trump_years = max(0, TRUMP_LAST_CONTRIBUTION_AGE - current_age)
+
+        def trump_at(age):
+            contributed = _fv(_fv_annuity_monthly(monthly_trump, edu_return, min(trump_years, age - current_age)),
+                              edu_return, age - current_age - trump_years)
+            return _fv(bal_trump, edu_return, age - current_age) + contributed
+
         proj_cust_at_18 = _fv(bal_cust, edu_return, years_to_18) + _fv_annuity_monthly(kids_cust_mo, edu_return, years_to_18)
         # Grown from the (already contributions-stop-at-18) age-18 value,
         # not from a separate formula that kept contributing all the way to
@@ -3387,7 +3413,7 @@ def run_kids_projection(accounts: List[Dict], inputs: Dict = None,
                 else:
                     r_bal = r_bal*(1+roth_return)
                 c_cust = c_cust*(1+edu_return) + (kids_cust_mo*12 if age <= 18 else 0)
-            timeline.append({"age": age, "roth": round(r_bal), "529": round(c_529), "custodial": round(c_cust)})
+            timeline.append({"age": age, "roth": round(r_bal), "529": round(c_529), "custodial": round(c_cust), "trump": round(trump_at(age))})
 
         # yr==0 (age 18) must record proj_roth_at_18 itself, un-grown — this
         # used to grow `r` by one year BEFORE checking/recording age 18,
@@ -3418,6 +3444,7 @@ def run_kids_projection(accounts: List[Dict], inputs: Dict = None,
             "529":       {"current": round(bal_529), "at_18": round(proj_529_at_18), "at_22": proj_529_at_22, "monthly_contribution": round(monthly_529)},
             "roth":      {"current": round(bal_roth), "at_18": round(proj_roth_at_18), "at_22": round(proj_roth_at_22), "at_60": round(proj_roth_at_60), "monthly_contribution": kids_roth_mo, "529_rollover": round(roth_rollover)},
             "custodial": {"current": round(bal_cust), "at_18": round(proj_cust_at_18), "at_24": round(proj_cust_at_24), "at_60": round(proj_cust_at_60), "monthly_contribution": round(kids_cust_mo)},
+            "trump":     {"current": round(bal_trump), "at_18": round(trump_at(18)), "at_24": round(trump_at(24)), "at_60": round(trump_at(60)), "monthly_contribution": round(monthly_trump, 2), "contribution_years": trump_years, "basis_at_18": round(monthly_trump * 12 * trump_years)},
             "bonds":     {"current": round(bonds), "at_18": round(proj_bonds_at_18), "at_60": round(proj_bonds_at_60)},
             "timeline":  timeline,
             "roth_to_60":roth_to_60,

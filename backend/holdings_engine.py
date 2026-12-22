@@ -25,7 +25,7 @@ from datetime import date, datetime
 PORTFOLIO_ACCOUNT_TYPES = frozenset({
     "brokerage", "traditional_401k", "roth_401k", "traditional_ira",
     "roth_ira", "hsa", "529", "custodial", "checking", "savings",
-    "trust", "other",
+    "trust", "trump_account", "other",
 })
 
 # Legacy accounts.account_type -> this module's own enum. Lossy in one
@@ -46,6 +46,7 @@ _LEGACY_TO_PORTFOLIO_TYPE = {
     "hsa":       "hsa",
     "529":       "529",
     "custodial": "custodial",
+    "trump_account": "trump_account",
     "checking":  "checking",
     "savings":   "savings",
 }
@@ -67,7 +68,7 @@ TAXABLE_GAIN_TYPES    = {"brokerage"}
 PRETAX_RMD_TYPES      = {"traditional_401k", "traditional_ira"}
 ROTH_TYPES            = {"roth_401k", "roth_ira"}
 HSA_TYPES             = {"hsa"}
-CHILD_SPECIFIC_TYPES  = {"529", "custodial"}
+CHILD_SPECIFIC_TYPES  = {"529", "custodial", "trump_account"}
 LIQUIDITY_TYPES       = {"checking", "savings"}
 REVIEW_REQUIRED_TYPES = {"trust"}
 BLOCKED_TYPES         = {"other"}
@@ -117,7 +118,7 @@ def is_allocation_blocked(portfolio_type: str) -> bool:
 # account's own institution — which, in this schema, means it has been
 # recorded as an account_investment_options row for that account. Search
 # results alone never make a recommendation actionable in either case.
-CLOSED_MENU_TYPES   = {"traditional_401k", "roth_401k", "hsa", "529", "trust"}
+CLOSED_MENU_TYPES   = {"traditional_401k", "roth_401k", "hsa", "529", "trust", "trump_account"}
 OPEN_UNIVERSE_TYPES  = {"traditional_ira", "roth_ira", "brokerage", "custodial"}
 
 
